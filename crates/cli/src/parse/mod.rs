@@ -13,6 +13,7 @@ use std::path::PathBuf;
 #[derive(Parser)]
 #[command(
     name = "shumi",
+    version = plumb::version!("SHUMI"),
     about = "Coordinate local decision inquiries and rulings"
 )]
 pub struct Invocation {

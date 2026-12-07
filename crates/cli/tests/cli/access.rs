@@ -185,6 +185,9 @@ fn claude() {
 #[test]
 fn absence() {
     let fixture = Fixture::new();
+    let version = fixture.command().arg("--version").output().unwrap();
+    assert!(version.status.success());
+    assert_eq!(String::from_utf8_lossy(&version.stdout), "shumi v0.0.0\n");
     reject(
         fixture.command().arg("checkin"),
         "checkin requires an active runtime or prior steward binding",
