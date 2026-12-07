@@ -4,6 +4,8 @@ use std::{
     path::PathBuf,
     process::{Command, Output},
 };
+#[cfg(unix)]
+use std::{path::Path, thread, time::Duration};
 use tempfile::TempDir;
 
 const TMUX: &str = r#"#!/bin/sh
@@ -47,12 +49,22 @@ impl Fixture {
         command
             .env("PATH", format!("{}:/usr/bin:/bin", path.display()))
             .env("FIXTURE", path)
+            .env("HOME", path)
+            .env("USERPROFILE", path)
             .env("SHUMI_HOME", self.home())
             .env_remove("SHUMI_ROLE")
             .env_remove("SHUMI_SEAT")
             .env_remove("SHUMI_LEASE")
+            .env_remove("HANLIN_DEPTH")
             .env_remove("ANTIGRAVITY_CONVERSATION_ID")
+            .env_remove("ANTIGRAVITY_LS_ADDRESS")
+            .env_remove("ANTIGRAVITY_CSRF_TOKEN")
+            .env_remove("ANTIGRAVITY_AGENTAPI_EXE")
+            .env_remove("ANTIGRAVITY_AGENT")
             .env_remove("CODEX_THREAD_ID")
+            .env_remove("CLAUDE_SESSION_ID")
+            .env_remove("SHUMI_RUNTIME")
+            .env_remove("CODEX_HOME")
             .env_remove("TMUX")
             .env_remove("BAGUA_SOCKET")
             .env_remove("BAGUA_SESSION")
@@ -122,6 +134,165 @@ impl Fixture {
     pub fn log(&self) -> String {
         fs::read_to_string(self.directory.path().join("log")).unwrap()
     }
+
+    pub fn connect(&self) {
+        decode(
+            self.command()
+                .env("ANTIGRAVITY_CONVERSATION_ID", "steward")
+                .env("ANTIGRAVITY_LS_ADDRESS", "ls.example:9")
+                .env("ANTIGRAVITY_CSRF_TOKEN", "csrf-secret")
+                .arg("checkin")
+                .output()
+                .unwrap(),
+        );
+    }
+
+    pub fn request(&self, seat: &str, lease: &str) -> Value {
+        decode(
+            self.peer(seat, lease)
+                .env("ANTIGRAVITY_LS_ADDRESS", "peer.example:1")
+                .env("ANTIGRAVITY_CSRF_TOKEN", "peer-token")
+                .args([
+                    "ask",
+                    "--summary",
+                    "choose",
+                    "--option",
+                    "left",
+                    "--option",
+                    "right",
+                    "--recommend",
+                    "left",
+                ])
+                .output()
+                .unwrap(),
+        )
+    }
+
+    #[cfg(unix)]
+    pub fn server(&self) -> Option<Server> {
+        let binary = locate()?;
+        let dest = self.directory.path().join("tmux");
+        fs::remove_file(&dest).unwrap();
+        std::os::unix::fs::symlink(&binary, &dest).unwrap();
+        let socket = self.directory.path().join("socket");
+        let path = format!("{}:/usr/bin:/bin", self.directory.path().display());
+        let mut command = leak(Command::new(&binary));
+        let status = command
+            .env("PATH", path)
+            .env("HOME", self.directory.path())
+            .env_remove("TMUX")
+            .env_remove("ANTIGRAVITY_AGENTAPI_EXE")
+            .arg("-S")
+            .arg(&socket)
+            .args([
+                "-f",
+                "/dev/null",
+                "new-session",
+                "-d",
+                "-s",
+                "shumi",
+                "sleep",
+                "60",
+            ])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        Some(Server {
+            process: pid(&binary, &socket),
+            binary,
+            socket,
+        })
+    }
+
+    #[cfg(unix)]
+    pub fn attach(&self, host: &Server) -> String {
+        decode(
+            leak(self.command())
+                .env(
+                    "TMUX",
+                    format!("{},{},0", host.socket.display(), host.process),
+                )
+                .args([
+                    "spawn",
+                    "--mux",
+                    "tmux",
+                    "--seat",
+                    "alpha",
+                    "--runtime",
+                    "codex",
+                    "--cwd",
+                ])
+                .arg(self.directory.path())
+                .args(["--brief", "review"])
+                .output()
+                .unwrap(),
+        )["lease"]["token"]
+            .to_string()
+    }
+
+    #[cfg(unix)]
+    pub fn until(&self, path: &Path) {
+        for _ in 0..100 {
+            if path.exists() {
+                return;
+            }
+            thread::sleep(Duration::from_millis(100));
+        }
+        panic!("{}", self.run(&["inspect", "alpha"]));
+    }
+}
+
+#[cfg(unix)]
+pub struct Server {
+    binary: PathBuf,
+    socket: PathBuf,
+    process: String,
+}
+
+#[cfg(unix)]
+impl Drop for Server {
+    fn drop(&mut self) {
+        let _ = Command::new(&self.binary)
+            .arg("-S")
+            .arg(&self.socket)
+            .arg("kill-server")
+            .output();
+    }
+}
+
+#[cfg(unix)]
+fn locate() -> Option<PathBuf> {
+    let name = format!("tmux{}", std::env::consts::EXE_SUFFIX);
+    let search = std::env::var_os("PATH")?;
+    std::env::split_paths(&search)
+        .map(|directory| directory.join(&name))
+        .find(|path| path.is_file())
+}
+
+#[cfg(unix)]
+fn pid(binary: &Path, socket: &Path) -> String {
+    let output = Command::new(binary)
+        .arg("-S")
+        .arg(socket)
+        .args(["display-message", "-p", "#{pid}"])
+        .output()
+        .unwrap();
+    assert!(output.status.success());
+    String::from_utf8(output.stdout).unwrap().trim().to_owned()
+}
+
+#[cfg(unix)]
+fn leak(mut command: Command) -> Command {
+    command
+        .env("HANLIN_DEPTH", "9")
+        .env("ANTIGRAVITY_CONVERSATION_ID", "steward")
+        .env("ANTIGRAVITY_LS_ADDRESS", "ls.example:9")
+        .env("ANTIGRAVITY_CSRF_TOKEN", "csrf-secret")
+        .env("ANTIGRAVITY_AGENT", "1")
+        .env("CODEX_THREAD_ID", "leaked")
+        .env("CLAUDE_SESSION_ID", "leaked")
+        .env("SHUMI_RUNTIME", "agy");
+    command
 }
 
 pub fn decode(output: Output) -> Value {

@@ -18,15 +18,19 @@ pub struct Launch {
 
 impl Launch {
     pub fn runtime(&self) -> Runtime {
-        self.runtime.map(Into::into).unwrap_or_else(|| {
-            if std::env::var_os("ANTIGRAVITY_CONVERSATION_ID").is_none()
-                && std::env::var_os("CODEX_THREAD_ID").is_some()
-            {
-                Runtime::Codex
-            } else {
-                Runtime::Agy
-            }
-        })
+        self.runtime.map(Into::into).unwrap_or_else(infer)
+    }
+}
+
+fn infer() -> Runtime {
+    if std::env::var_os("ANTIGRAVITY_CONVERSATION_ID").is_some() {
+        Runtime::Agy
+    } else if std::env::var_os("CODEX_THREAD_ID").is_some() {
+        Runtime::Codex
+    } else if std::env::var_os("CLAUDE_SESSION_ID").is_some() {
+        Runtime::Claude
+    } else {
+        Runtime::Agy
     }
 }
 
@@ -82,6 +86,7 @@ impl From<Peer> for Spawn {
 pub enum Vendor {
     Agy,
     Codex,
+    Claude,
 }
 
 impl From<Vendor> for Runtime {
@@ -89,6 +94,7 @@ impl From<Vendor> for Runtime {
         match vendor {
             Vendor::Agy => Self::Agy,
             Vendor::Codex => Self::Codex,
+            Vendor::Claude => Self::Claude,
         }
     }
 }

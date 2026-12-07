@@ -1,3 +1,4 @@
+use super::CODEX;
 use crate::{Delivery, Runtime, Session};
 use std::{
     io::{self, Read},
@@ -7,7 +8,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const TITLE: &str = "Shumi";
 const DEADLINE: Duration = Duration::from_secs(5);
 const INTERVAL: Duration = Duration::from_millis(20);
 const CAPACITY: usize = 4096;
@@ -16,26 +16,30 @@ const TIMEOUT: i32 = 124;
 impl Session {
     pub(crate) fn deliver(&self, message: &str) -> Delivery {
         match self.runtime {
-            Runtime::Agy => {
-                let args = ["send-message", "--title", TITLE, &self.session, message];
-                send(Command::new("agentapi").args(args)).unwrap_or_else(|_| {
-                    send(Command::new("agy").arg("agentapi").args(args)).unwrap_or(Delivery::Failed)
-                })
-            }
-            Runtime::Codex => send(Command::new("codex").args([
-                "queue",
-                "--thread",
-                &self.session,
-                "--message",
-                message,
-                "--resume",
-            ]))
-            .unwrap_or(Delivery::Failed),
+            Runtime::Claude => Delivery::Unsent,
+            Runtime::Codex => self.queue(message),
+            Runtime::Agy => self.agy(message),
         }
+    }
+
+    fn queue(&self, message: &str) -> Delivery {
+        let mut command = Command::new("codex");
+        command.args([
+            "queue",
+            "--thread",
+            &self.session,
+            "--message",
+            message,
+            "--resume",
+        ]);
+        if let Some(address) = &self.address {
+            command.env(CODEX, address);
+        }
+        send(&mut command).unwrap_or(Delivery::Failed)
     }
 }
 
-fn send(command: &mut Command) -> Result<Delivery, ()> {
+pub(super) fn send(command: &mut Command) -> Result<Delivery, ()> {
     let mut child = match command
         .stdin(Stdio::null())
         .stdout(Stdio::null())

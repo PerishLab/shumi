@@ -42,12 +42,17 @@ impl Lease {
 pub enum Runtime {
     Agy,
     Codex,
+    Claude,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Session {
     pub runtime: Runtime,
     pub session: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -65,6 +70,10 @@ pub struct Seat {
     pub handle: Handle,
     pub runtime: Runtime,
     pub session: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub address: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub token: Option<String>,
     pub active: bool,
 }
 
@@ -74,6 +83,8 @@ impl Seat {
         Some(Session {
             runtime: self.runtime,
             session,
+            address: self.address.clone(),
+            token: self.token.clone(),
         })
     }
 }

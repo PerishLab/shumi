@@ -112,6 +112,94 @@ fn confirmation() {
 }
 
 #[test]
+fn steward() {
+    let fixture = Fixture::new();
+    decode(
+        fixture
+            .command()
+            .env("ANTIGRAVITY_CONVERSATION_ID", "convo")
+            .env("ANTIGRAVITY_LS_ADDRESS", "ls.example:9")
+            .env("ANTIGRAVITY_CSRF_TOKEN", "csrf-secret")
+            .arg("checkin")
+            .output()
+            .unwrap(),
+    );
+    let ledger = record(&fixture);
+    assert_eq!(ledger["steward"]["runtime"], "agy");
+    assert_eq!(ledger["steward"]["session"], "convo");
+    assert_eq!(ledger["steward"]["address"], "ls.example:9");
+    assert_eq!(ledger["steward"]["token"], "csrf-secret");
+}
+
+#[test]
+fn binding() {
+    let fixture = Fixture::new();
+    decode(
+        fixture
+            .command()
+            .env("SHUMI_RUNTIME", "codex")
+            .env("CODEX_THREAD_ID", "thread")
+            .env("CODEX_HOME", "/tmp/codex")
+            .arg("checkin")
+            .output()
+            .unwrap(),
+    );
+    let ledger = record(&fixture);
+    assert_eq!(ledger["steward"]["runtime"], "codex");
+    assert_eq!(ledger["steward"]["session"], "thread");
+    assert_eq!(ledger["steward"]["address"], "/tmp/codex");
+    reject(
+        fixture
+            .command()
+            .env("SHUMI_RUNTIME", "other")
+            .arg("checkin"),
+        "invalid SHUMI_RUNTIME",
+    );
+}
+
+#[test]
+fn claude() {
+    let fixture = Fixture::new();
+    decode(
+        fixture
+            .command()
+            .env("CLAUDE_SESSION_ID", "claude-steward")
+            .arg("checkin")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(record(&fixture)["steward"]["runtime"], "claude");
+    assert_eq!(record(&fixture)["steward"]["session"], "claude-steward");
+    let lease = fixture.spawn("alpha", "claude", None);
+    decode(
+        fixture
+            .peer("alpha", &lease)
+            .env("CLAUDE_SESSION_ID", "claude-peer")
+            .arg("checkin")
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(fixture.run(&["status"])[0]["session"], "claude-peer");
+}
+
+#[test]
+fn absence() {
+    let fixture = Fixture::new();
+    reject(
+        fixture.command().arg("checkin"),
+        "checkin requires an active runtime or prior steward binding",
+    );
+    reject(
+        fixture.command().env("SHUMI_RUNTIME", "agy").arg("checkin"),
+        "checkin requires a runtime session ID",
+    );
+}
+
+fn record(fixture: &Fixture) -> serde_json::Value {
+    serde_json::from_slice(&std::fs::read(fixture.home().join("ledger.json")).unwrap()).unwrap()
+}
+
+#[test]
 fn concurrency() {
     let fixture = Fixture::new();
     let lease = fixture.spawn("alpha", "agy", None);

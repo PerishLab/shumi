@@ -1,4 +1,6 @@
+mod agent;
 mod delivery;
+mod detect;
 
 use crate::{Brief, Fault, Outcome, Runtime, error::required};
 use std::{
@@ -9,9 +11,27 @@ use std::{
 
 pub(crate) const CONVERSATION: &str = "ANTIGRAVITY_CONVERSATION_ID";
 pub(crate) const THREAD: &str = "CODEX_THREAD_ID";
+pub(crate) const CLAUDE: &str = "CLAUDE_SESSION_ID";
 pub(crate) const DEPTH: &str = "HANLIN_DEPTH";
 pub(crate) const HOME: &str = "SHUMI_HOME";
 pub(crate) const ROLE: &str = "SHUMI_ROLE";
+pub(crate) const BINDING: &str = "SHUMI_RUNTIME";
+pub(crate) const ADDRESS: &str = "ANTIGRAVITY_LS_ADDRESS";
+pub(crate) const TOKEN: &str = "ANTIGRAVITY_CSRF_TOKEN";
+pub(crate) const AGENT: &str = "ANTIGRAVITY_AGENT";
+pub(crate) const CODEX: &str = "CODEX_HOME";
+pub(crate) const AGENTAPI: &str = "ANTIGRAVITY_AGENTAPI_EXE";
+pub(crate) const TITLE: &str = "Shumi";
+pub(crate) const ISOLATE: [&str; 8] = [
+    DEPTH,
+    CONVERSATION,
+    ADDRESS,
+    TOKEN,
+    AGENT,
+    THREAD,
+    CLAUDE,
+    BINDING,
+];
 
 pub(crate) struct Program {
     pub executable: &'static str,
@@ -25,6 +45,7 @@ impl Runtime {
             .args(program.arguments)
             .env(HOME, home)
             .env(ROLE, "steward")
+            .env(BINDING, self.name())
             .status()?;
         if !status.success() {
             return Err(Fault::new(format!(
@@ -42,6 +63,7 @@ impl Runtime {
             let flag = match self {
                 Self::Agy => "--conversation",
                 Self::Codex => "resume",
+                Self::Claude => "--resume",
             };
             arguments.extend([flag.to_owned(), session.to_owned()]);
         }
@@ -58,6 +80,7 @@ impl Runtime {
         match self {
             Self::Agy => "agy",
             Self::Codex => "codex",
+            Self::Claude => "claude",
         }
     }
 
@@ -67,7 +90,9 @@ impl Runtime {
         }
         if let Some(effort) = &brief.effort {
             match self {
-                Self::Agy => arguments.extend(["--effort".to_owned(), effort.clone()]),
+                Self::Agy | Self::Claude => {
+                    arguments.extend(["--effort".to_owned(), effort.clone()])
+                }
                 Self::Codex => arguments.extend([
                     "-c".to_owned(),
                     format!("model_reasoning_effort={}", serde_json::to_string(effort)?),
@@ -80,7 +105,7 @@ impl Runtime {
         );
         let separator = match self {
             Self::Agy => "--prompt-interactive",
-            Self::Codex => "--",
+            Self::Codex | Self::Claude => "--",
         };
         arguments.extend([separator.to_owned(), prompt]);
         Ok(())
