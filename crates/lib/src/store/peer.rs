@@ -1,14 +1,20 @@
 use super::Store;
 use crate::{
-    Delivery, Fault, Inquiry, Outcome, Progress, Question, Receipt, Report, Runtime,
-    runtime::{CONVERSATION, THREAD, identifier},
+    Delivery, Fault, Inquiry, Lease, Outcome, Progress, Question, Receipt, Report, Role, Runtime,
+    Session, runtime::identifier,
 };
 
 impl Store {
     pub fn confirm(&self, session: Option<String>) -> Outcome<()> {
-        let lease = self.peer()?;
+        match Role::resolve()? {
+            Role::Peer(lease) => self.attach(lease, session),
+            Role::Steward => self.bind(session),
+        }
+    }
+
+    fn attach(&self, lease: Lease, session: Option<String>) -> Outcome<()> {
         self.mutate(|ledger| {
-            ledger.authorize(lease)?;
+            ledger.authorize(&lease)?;
             let seat = ledger
                 .seats
                 .get_mut(&lease.seat)
@@ -18,6 +24,30 @@ impl Store {
                 .ok_or_else(|| Fault::new("checkin requires a runtime session ID"))?;
             identifier(&session)?;
             seat.session = Some(session);
+            seat.address = seat.runtime.address();
+            seat.token = seat.runtime.token();
+            Ok(())
+        })
+    }
+
+    fn bind(&self, session: Option<String>) -> Outcome<()> {
+        self.mutate(|ledger| {
+            let runtime = Runtime::binding()?
+                .or_else(Runtime::detect)
+                .or_else(|| ledger.steward.as_ref().map(|entry| entry.runtime))
+                .ok_or_else(|| {
+                    Fault::new("checkin requires an active runtime or prior steward binding")
+                })?;
+            let session = session
+                .or_else(|| runtime.identity())
+                .ok_or_else(|| Fault::new("checkin requires a runtime session ID"))?;
+            identifier(&session)?;
+            ledger.steward = Some(Session {
+                runtime,
+                session,
+                address: runtime.address(),
+                token: runtime.token(),
+            });
             Ok(())
         })
     }
@@ -84,17 +114,5 @@ impl Store {
                 .map(Receipt::from)
                 .collect())
         })
-    }
-}
-
-impl Runtime {
-    pub(crate) fn identity(self) -> Option<String> {
-        let key = match self {
-            Self::Agy => CONVERSATION,
-            Self::Codex => THREAD,
-        };
-        std::env::var(key)
-            .ok()
-            .filter(|text| !text.trim().is_empty())
     }
 }

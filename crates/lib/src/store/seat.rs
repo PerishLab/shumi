@@ -34,7 +34,12 @@ impl Store {
             ));
         }
         self.mutate(|ledger| {
-            ledger.steward = session.clone().map(|session| Session { runtime, session });
+            ledger.steward = session.clone().map(|session| Session {
+                runtime,
+                session,
+                address: runtime.address(),
+                token: runtime.token(),
+            });
             Ok(())
         })?;
         if bind {
@@ -84,6 +89,8 @@ impl Store {
                 handle,
                 runtime: spawn.runtime,
                 session: spawn.session,
+                address: None,
+                token: None,
                 active: true,
             };
             ledger.seats.insert(seat.lease.seat.clone(), seat.clone());

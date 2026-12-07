@@ -95,7 +95,7 @@ fn window() {
     fixture.run(&["retire", "alpha"]);
     let log = fixture.log();
     assert!(log.contains("new-window\n-d\n-P\n-F\n#{window_id}:#{pane_id}\n"));
-    assert!(log.contains("--\nenv\n-u\nHANLIN_DEPTH\n-u\nANTIGRAVITY_CONVERSATION_ID\n-u\nCODEX_THREAD_ID\nagy\n--prompt-interactive\n"));
+    assert!(log.contains("--\nenv\n-u\nHANLIN_DEPTH\n-u\nANTIGRAVITY_CONVERSATION_ID\n-u\nANTIGRAVITY_LS_ADDRESS\n-u\nANTIGRAVITY_CSRF_TOKEN\n-u\nANTIGRAVITY_AGENT\n-u\nCODEX_THREAD_ID\n-u\nCLAUDE_SESSION_ID\n-u\nSHUMI_RUNTIME\nagy\n--prompt-interactive\n"));
     assert!(log.contains("SHUMI_ROLE=peer\n"));
     assert!(log.contains("SHUMI_SEAT=alpha\n"));
     assert!(log.contains("SHUMI_LEASE=1\n"));
@@ -183,4 +183,66 @@ fn background() {
     assert!(log.contains("start\n33\n--control\n44\n"));
     assert!(log.contains("close\nwindow\n22\n--control\n44\n"));
     assert!(!log.contains("--take"));
+}
+
+const RELAY: &str = r#"#!/bin/sh
+test "$ANTIGRAVITY_LS_ADDRESS" = "ls.example:9" || exit 8
+test "$ANTIGRAVITY_CSRF_TOKEN" = "csrf-secret" || exit 8
+exit 0
+"#;
+
+const PEER: &str = r#"#!/bin/sh
+if test "$1" = queue; then
+test "$3" = confirmed || exit 8
+exit 0
+fi
+for key in HANLIN_DEPTH ANTIGRAVITY_CONVERSATION_ID ANTIGRAVITY_LS_ADDRESS ANTIGRAVITY_CSRF_TOKEN ANTIGRAVITY_AGENT CODEX_THREAD_ID CLAUDE_SESSION_ID SHUMI_RUNTIME; do
+eval "test -z \"\${$key+x}\"" || exit 9
+done
+unset ANTIGRAVITY_AGENTAPI_EXE
+"__BIN__" --json checkin --session confirmed || exit 11
+"__BIN__" --json ask --summary choose --option left --option right --recommend left || exit 12
+echo peer-ready
+touch "$SHUMI_HOME/ready"
+sleep 60
+"#;
+
+#[cfg(unix)]
+#[test]
+fn lifecycle() {
+    let fixture = Fixture::new();
+    let Some(host) = fixture.server() else {
+        return;
+    };
+    fixture.executable("agentapi", RELAY);
+    fixture.executable(
+        "codex",
+        &PEER.replace("__BIN__", env!("CARGO_BIN_EXE_shumi")),
+    );
+    fixture.connect();
+    let lease = fixture.attach(&host);
+    assert_eq!(fixture.run(&["status"])[0]["live"], true);
+    fixture.until(&fixture.home().join("ready"));
+    assert!(
+        fixture.run(&["inspect", "alpha"])["screen"]
+            .as_str()
+            .unwrap()
+            .contains("peer-ready")
+    );
+    let inquiry = fixture.run(&["pending"])[0]["id"].to_string();
+    assert_eq!(fixture.run(&["pending"])[0]["delivery"], "delivered");
+    assert_eq!(
+        fixture.run(&["decide", &inquiry, "--choice", "left", "--by-human"])["delivery"],
+        "delivered"
+    );
+    let receipt = decode(
+        fixture
+            .peer("alpha", &lease)
+            .args(["receipt", &inquiry])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(receipt[0]["choice"], "left");
+    fixture.run(&["retire", "alpha"]);
+    assert_eq!(fixture.run(&["status"])[0]["live"], false);
 }

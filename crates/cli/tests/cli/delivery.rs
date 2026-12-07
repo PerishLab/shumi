@@ -212,3 +212,105 @@ fn correction() {
         "unknown"
     );
 }
+
+const PROBE: &str = r#"#!/bin/sh
+printf '%s\n' "$ANTIGRAVITY_LS_ADDRESS" "$ANTIGRAVITY_CSRF_TOKEN" "$@" > "$FIXTURE/probe"
+case " $* " in
+*" send-message "*) ;;
+*) exit 8 ;;
+esac
+test "$ANTIGRAVITY_LS_ADDRESS" = "ls.example:9" || exit 8
+test "$ANTIGRAVITY_CSRF_TOKEN" = "csrf-secret" || exit 8
+exit 0
+"#;
+
+#[test]
+fn forward() {
+    let fixture = Fixture::new();
+    fixture.executable("agentapi", PROBE);
+    fixture.connect();
+    let lease = fixture.spawn("alpha", "agy", None);
+    assert_eq!(fixture.request("alpha", &lease)["delivery"], "delivered");
+    let probe = std::fs::read_to_string(fixture.directory.path().join("probe")).unwrap();
+    assert!(probe.starts_with("ls.example:9\ncsrf-secret\n"));
+}
+
+#[test]
+fn install() {
+    let fixture = Fixture::new();
+    let path = fixture
+        .directory
+        .path()
+        .join(".gemini/antigravity-cli/bin/agentapi");
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    plumb::testing::executable(&path, PROBE);
+    fixture.connect();
+    let lease = fixture.spawn("alpha", "agy", None);
+    assert_eq!(fixture.request("alpha", &lease)["delivery"], "delivered");
+}
+
+#[test]
+fn wrapper() {
+    let fixture = Fixture::new();
+    fixture.executable("runner", PROBE);
+    fixture.connect();
+    let lease = fixture.spawn("alpha", "agy", None);
+    let runner = fixture.directory.path().join("runner");
+    assert_eq!(
+        decode(
+            fixture
+                .peer("alpha", &lease)
+                .env("ANTIGRAVITY_AGENTAPI_EXE", &runner)
+                .env("ANTIGRAVITY_LS_ADDRESS", "peer.example:1")
+                .env("ANTIGRAVITY_CSRF_TOKEN", "peer-token")
+                .args([
+                    "ask",
+                    "--summary",
+                    "choose",
+                    "--option",
+                    "left",
+                    "--option",
+                    "right",
+                    "--recommend",
+                    "left",
+                ])
+                .output()
+                .unwrap(),
+        )["delivery"],
+        "delivered"
+    );
+    let probe = std::fs::read_to_string(fixture.directory.path().join("probe")).unwrap();
+    assert!(probe.contains("agentapi\nsend-message\n"));
+}
+
+#[test]
+fn unsent() {
+    let fixture = Fixture::new();
+    let lease = fixture.spawn("alpha", "claude", None);
+    decode(
+        fixture
+            .peer("alpha", &lease)
+            .env("CLAUDE_SESSION_ID", "session")
+            .arg("checkin")
+            .output()
+            .unwrap(),
+    );
+    let inquiry = fixture.ask("alpha", &lease);
+    assert_eq!(inquiry["delivery"], "unsent");
+    let ruling = fixture.run(&[
+        "decide",
+        &inquiry["id"].to_string(),
+        "--choice",
+        "left",
+        "--by-human",
+    ]);
+    assert_eq!(ruling["delivery"], "unsent");
+    let receipt = decode(
+        fixture
+            .peer("alpha", &lease)
+            .args(["receipt", &inquiry["id"].to_string()])
+            .output()
+            .unwrap(),
+    );
+    assert_eq!(receipt[0]["choice"], "left");
+}

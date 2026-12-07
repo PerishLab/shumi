@@ -1,9 +1,6 @@
 use super::{Handle, Host, Identifier, Launch, output};
-use crate::{
-    Fault, Outcome,
-    runtime::{CONVERSATION, DEPTH, THREAD},
-};
-use std::path::PathBuf;
+use crate::{Fault, Outcome, runtime::ISOLATE};
+use std::{path::PathBuf, process::Command};
 
 const FORMAT: &str = "#{window_id}:#{pane_id}";
 
@@ -25,21 +22,9 @@ pub(super) fn spawn(host: &Host, launch: Launch<'_>) -> Outcome<Handle> {
     for value in launch.environment() {
         command.arg("-e").arg(value);
     }
-    let reply = output(
-        command
-            .args([
-                "--",
-                "env",
-                "-u",
-                DEPTH,
-                "-u",
-                CONVERSATION,
-                "-u",
-                THREAD,
-                launch.program.executable,
-            ])
-            .args(launch.program.arguments),
-    )?;
+    forward(&mut command);
+    isolate(&mut command, launch);
+    let reply = output(&mut command)?;
     let (window, pane) = reply
         .trim()
         .split_once(':')
@@ -85,6 +70,24 @@ pub(super) fn close(handle: &Handle) -> Outcome<()> {
     let window = handle.window.token('@')?;
     output(handle.host.command().args(["kill-window", "-t", window]))?;
     Ok(())
+}
+
+fn forward(command: &mut Command) {
+    for key in ["PATH", "HOME"] {
+        if let Ok(value) = std::env::var(key) {
+            command.arg("-e").arg(format!("{key}={value}"));
+        }
+    }
+}
+
+fn isolate(command: &mut Command, launch: Launch<'_>) {
+    command.args(["--", "env"]);
+    for key in ISOLATE {
+        command.arg("-u").arg(key);
+    }
+    command
+        .arg(launch.program.executable)
+        .args(launch.program.arguments);
 }
 
 fn qualify(host: &Host) -> Outcome<Host> {
