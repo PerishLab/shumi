@@ -1,0 +1,35 @@
+[layout]
+
+[[layout.seat]]
+path = "crates/*"
+anchor = ["Cargo.toml"]
+note = "The Shumi CLI and decision-proxy library Rust workspace members."
+
+[[layout.seat]]
+path = ".cargo"
+note = "Cargo registry configuration."
+
+[[layout.file]]
+name = [".gitattributes"]
+note = "Git attribute policy."
+
+[[layout.file]]
+name = ["Cargo.toml", "Cargo.lock"]
+note = "Rust workspace anchors."
+
+[identity]
+ns = "shumi"
+
+[release]
+authority = "https://releases.shumi.perish.uk"
+binaries = ["shumi"]
+targets = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
+skill = true
+
+[[ectropy.grant]]
+paths = ["crates/lib/src/**/*.rs", "crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
+syntax = "environment"
+
+[[ectropy.grant]]
+paths = ["crates/lib/src/**/*.rs", "crates/cli/src/**/*.rs", "crates/*/tests/**/*.rs"]
+syntax = "process"
