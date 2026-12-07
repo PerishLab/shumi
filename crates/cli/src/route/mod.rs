@@ -55,8 +55,9 @@ fn steward(
         Some(Command::Wake(wake)) => show(store.wake(&wake.seat, wake.message)?, json),
         Some(Command::Retire(retire)) => show(store.retire(&retire.seat, retire.retain)?, json),
         Some(Command::Canon(action)) => canon(store, action, json),
-        Some(Command::Pending) => show(store.pending()?, json),
-        Some(Command::Decide(decide)) => show(store.decide(decide.into())?, json),
+        Some(Command::Pending { triage: false }) => show(store.pending()?, json),
+        Some(Command::Pending { triage: true }) => show(store.triage()?, json),
+        Some(Command::Decide(decide)) => show(store.decide(decide.try_into()?)?, json),
         Some(Command::Rulings(rulings)) => show(
             store.rulings(rulings.by.map(Into::into), rulings.limit)?,
             json,

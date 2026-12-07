@@ -40,10 +40,13 @@ pub struct Entry {
 }
 
 impl Entry {
-    pub(crate) fn validate(&self) -> Outcome<()> {
+    pub fn validate(&self) -> Outcome<()> {
         self.terms.validate()?;
         if self.scope == Scope::Topic {
             required(self.topic.as_deref().unwrap_or_default(), "topic")?;
+        }
+        if let Some(origin) = &self.origin {
+            required(origin, "origin")?;
         }
         Ok(())
     }
