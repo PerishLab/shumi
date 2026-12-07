@@ -1,7 +1,7 @@
 use super::{Store, ledger::Ledger};
 use crate::{
-    Authority, Delivery, Fault, Inquiry, Outcome, Progress, Report, Ruling, Session, Source,
-    error::required, seconds,
+    Authority, Delivery, Entry, Fault, Inquiry, Lease, Outcome, Precedent, Progress, Report,
+    Ruling, Session, Settlement, Source, Standing, error::required, seconds,
 };
 
 #[derive(Clone, Copy)]
@@ -16,6 +16,14 @@ pub struct Decision {
     pub choice: String,
     pub directive: Option<String>,
     pub verdict: Verdict,
+    pub promote: Option<Entry>,
+}
+
+struct Saved {
+    ruling: Ruling,
+    promoted: Option<Precedent>,
+    lease: Lease,
+    target: Option<Session>,
 }
 
 impl Store {
@@ -35,9 +43,9 @@ impl Store {
         })
     }
 
-    pub fn decide(&self, decision: Decision) -> Outcome<Report<Ruling>> {
+    pub fn decide(&self, decision: Decision) -> Outcome<Settlement> {
         self.steward()?;
-        let (ruling, lease, target) = self.mutate(|ledger| {
+        let saved = self.mutate(|ledger| {
             let inquiry = ledger
                 .docket
                 .inquiries
@@ -64,22 +72,31 @@ impl Store {
                 .state = Progress::Settled;
             ledger.docket.rulings.insert(id, ruling.clone());
             ledger.docket.deliveries.insert(id, Delivery::Unsent);
+            let promoted = promote(ledger, ruling.inquiry, decision.promote)?;
             let target = ledger.target(&lease);
-            Ok((ruling, lease, target))
+            Ok(Saved {
+                ruling,
+                promoted,
+                lease,
+                target,
+            })
         })?;
         let message = format!(
             "Shumi ruling for inquiry {}. Run shumi receipt {} to read it.",
-            ruling.inquiry, ruling.inquiry
+            saved.ruling.inquiry, saved.ruling.inquiry
         );
-        let delivery = self.deliver(ruling.id, target, &message, |ledger| {
-            let latest = ledger.docket.latest(ruling.inquiry)?;
-            (latest.id == ruling.id)
-                .then(|| ledger.target(&lease))
+        let delivery = self.deliver(saved.ruling.id, saved.target, &message, |ledger| {
+            let latest = ledger.docket.latest(saved.ruling.inquiry)?;
+            (latest.id == saved.ruling.id)
+                .then(|| ledger.target(&saved.lease))
                 .flatten()
         })?;
-        Ok(Report {
-            record: ruling,
-            delivery,
+        Ok(Settlement {
+            report: Report {
+                record: saved.ruling,
+                delivery,
+            },
+            promoted: saved.promoted,
         })
     }
 
@@ -137,6 +154,9 @@ impl Store {
 
 impl Decision {
     fn validate(&self, inquiry: &Inquiry) -> Outcome<()> {
+        if self.promote.is_some() && !matches!(self.verdict, Verdict::Human) {
+            return Err(Fault::new("--promote requires --by-human"));
+        }
         match (self.verdict, inquiry.state) {
             (Verdict::Override, Progress::Settled) => {
                 required(self.directive.as_deref().unwrap_or_default(), "directive")?;
@@ -173,4 +193,22 @@ impl Decision {
             }
         }
     }
+}
+
+fn promote(ledger: &mut Ledger, inquiry: u64, entry: Option<Entry>) -> Outcome<Option<Precedent>> {
+    let Some(mut entry) = entry else {
+        return Ok(None);
+    };
+    if entry.origin.is_none() {
+        entry.origin = Some(format!("inquiry#{inquiry}"));
+    }
+    entry.validate()?;
+    let id = ledger.allocate()?;
+    let rule = Precedent {
+        id,
+        entry,
+        standing: Standing::Active,
+    };
+    ledger.canon.insert(id, rule.clone());
+    Ok(Some(rule))
 }

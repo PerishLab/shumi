@@ -13,6 +13,8 @@ pub struct Choice {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Question {
     pub summary: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub topic: Option<String>,
     pub options: Vec<Choice>,
     pub recommend: String,
     pub evidence: Vec<String>,
@@ -21,6 +23,9 @@ pub struct Question {
 impl Question {
     pub(crate) fn validate(&self) -> Outcome<()> {
         required(&self.summary, "summary")?;
+        if let Some(topic) = &self.topic {
+            required(topic, "topic")?;
+        }
         let mut keys = BTreeSet::new();
         let mut texts = BTreeSet::new();
         for option in &self.options {
@@ -110,6 +115,22 @@ pub struct Report<T> {
     #[serde(flatten)]
     pub record: T,
     pub delivery: Delivery,
+}
+
+#[derive(Serialize)]
+pub struct Triage {
+    #[serde(flatten)]
+    pub inquiry: Report<Inquiry>,
+    pub matches: Vec<Precedent>,
+    pub escalate: bool,
+}
+
+#[derive(Serialize)]
+pub struct Settlement {
+    #[serde(flatten)]
+    pub report: Report<Ruling>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub promoted: Option<Precedent>,
 }
 
 #[derive(Serialize)]

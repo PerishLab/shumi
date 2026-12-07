@@ -47,7 +47,10 @@ pub enum Command {
     #[command(subcommand, about = "Manage decision precedents")]
     Canon(Canon),
     #[command(about = "List pending inquiries")]
-    Pending,
+    Pending {
+        #[arg(long)]
+        triage: bool,
+    },
     #[command(about = "Issue a canon or human ruling")]
     Decide(Decide),
     #[command(about = "List rulings and delivery outcomes")]
